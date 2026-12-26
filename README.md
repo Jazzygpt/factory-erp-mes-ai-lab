@@ -2,6 +2,8 @@
 
 **Operator tools | ERP and MES integration | AI with human approval**
 
+**[Watch the full project demo (2:43)](docs/demos/full-project.mp4)** or [see all demo videos](docs/demos/README.md).
+
 ## Start here: the factory help desk
 
 [![Factory help desk](helpdesk/docs/orders.png)](helpdesk/README.md)
