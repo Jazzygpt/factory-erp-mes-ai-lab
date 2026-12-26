@@ -7,64 +7,33 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from agents.batch_audit import compare, read_entries
+from agents.lab import LabError
+from agents.root_cause import analyse
+from agents.run_live import live_report
+
 OUT_DIR = ROOT / "reconciliation"
-SUPPORTED_WO = "MFG-WO-2026-00003"
-
-
-def load_json(name: str) -> dict:
-    path = OUT_DIR / name
-    if not path.is_file():
-        raise RuntimeError(f"Expected report missing: {path}")
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
-    if not isinstance(data, dict):
-        raise RuntimeError(f"Report has invalid structure: {name}")
-    return data
-
-
-def run_existing(script: str) -> None:
-    path = ROOT / "agents" / script
-    if not path.is_file():
-        raise RuntimeError(f"Required existing program missing: {path}")
-    completed = subprocess.run(
-        [sys.executable, str(path)],
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        timeout=180,
-        check=False,
-    )
-    if completed.returncode:
-        # Prevent inadvertent credential leakage via unfiltered exception logs.
-        raise RuntimeError(f"{script} failed; see its local terminal log (exit {completed.returncode})")
 
 
 def investigate(work_order_id: str) -> dict:
-    if work_order_id != SUPPORTED_WO:
-        raise ValueError("This demonstration supports only the validated work order")
-
-    # Both existing scripts refresh live data. The snapshots are NOT atomic.
-    run_existing("batch_audit.py")
-    audit = load_json("batch_audit.json")
-    run_existing("root_cause.py")
-    root_cause = load_json("root_cause_report.json")
-
-    if audit.get("work_order") != work_order_id or root_cause.get("work_order") != work_order_id:
-        raise RuntimeError("Work-order ID mismatch across reports")
-    if audit.get("erp_writes") is not False:
-        raise RuntimeError("Batch audit did not attest read-only execution")
-    if root_cause.get("governance", {}).get("erp_write_performed") is not False:
-        raise RuntimeError("Root-cause report did not attest read-only execution")
+    """Works for any work order the MES knows. The reads run one after another, so they are not one instant."""
+    mes, report = live_report(work_order_id)
+    work_order_id = mes["work_order"]
+    root_cause = analyse(mes, report)
+    try:
+        audit = compare(work_order_id, mes["batches"], read_entries(work_order_id))
+    except LabError as error:       # say it was not checked. Never report it as "nothing found"
+        audit = {"mes_batches_checked": 0, "erp_manufacturing_entries_checked": None, "batch_results": [],
+                 "erp_entries_without_mes_batch": [], "not_checked": str(error)}
 
     unmatched = audit.get("erp_entries_without_mes_batch")
     batches = audit.get("batch_results")
-    if not isinstance(unmatched, list) or not isinstance(batches, list):
-        raise RuntimeError("Batch audit evidence is incomplete")
 
     unmatched_total = sum(float(x["quantity"]) for x in unmatched)
     details = [
@@ -95,6 +64,7 @@ def investigate(work_order_id: str) -> dict:
             "erp_manufacturing_entries_checked": audit.get("erp_manufacturing_entries_checked"),
             "batch_results": batches,
             "unmatched_erp_entries": unmatched,
+            **({"not_checked": audit["not_checked"]} if "not_checked" in audit else {}),
         },
         "additional_transaction_findings": details,
         "proposed_corrective_actions": root_cause.get("corrective_actions", []) + [
@@ -103,7 +73,8 @@ def investigate(work_order_id: str) -> dict:
             for item in details
         ],
         "governance": {
-            "decision": "HUMAN_REVIEW_REQUIRED",
+            "decision": "HUMAN_REVIEW_REQUIRED" if root_cause["findings"] or details or "not_checked" in audit
+                        or any(b["issues"] for b in batches) else "READ_ONLY_REVIEW_COMPLETE",
             "write_approved": False,
             "erp_write_performed": False,
             "actions_executed": 0,
@@ -114,7 +85,7 @@ def investigate(work_order_id: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("work_order_id", nargs="?", default=SUPPORTED_WO)
+    parser.add_argument("work_order_id", help="any work order the MES knows")
     args = parser.parse_args()
     result = investigate(args.work_order_id)
     OUT_DIR.mkdir(exist_ok=True)
@@ -130,4 +101,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except LabError as error:
+        raise SystemExit(str(error))

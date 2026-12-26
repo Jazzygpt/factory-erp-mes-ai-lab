@@ -87,3 +87,15 @@ The rescan reads ERP stock and does not change it. No work order was created or 
 | Write attempts through the MES connection | Separate test environment | Blocked by PostgreSQL |
 
 Not a blind test: the mistakes were planted and Claude had helped build the demo. All causes are unconfirmed suggestions.
+
+## Any work order, shared list and AI evaluation - 26 December 2026
+
+| Check | Where it ran | Evidence |
+|---|---|---|
+| Investigation on 17 planted work orders, including one with 70 batches, one ERP does not know and one where ERP does not answer | Test environment, real PostgreSQL, stand-in for ERPNext | 36 automated tests, also run in GitHub Actions |
+| Shared list: same objects and links in the definition and the database, with and without the camera and lidar tables | Test environment | Part of the same tests |
+| AI role cannot approve, change, delete or touch MES tables | Test environment | Refused by PostgreSQL |
+| Help desk reads orders from the shared list | Test environment | Earlier order test unchanged and passing; 22 tests in total |
+| AI on 23 planted problems, two models, one run each | Test environment | [Results and failures](../evaluation/README.md) |
+
+Not done: none of this has been installed on the laptop lab or run against the live ERPNext yet. The Node-RED flow that posts to ERP by hand was not changed, and still names one fixed work order.

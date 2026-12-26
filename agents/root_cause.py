@@ -1,13 +1,15 @@
-﻿import json
-import subprocess
+"""Lists what does not agree between ERP and MES, with possible causes. Usage: root_cause.py <work order>"""
+import json
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT = ROOT / "reconciliation" / "live_snapshot.json"
-REPORT = ROOT / "reconciliation" / "live_report.json"
+sys.path.insert(0, str(ROOT))
+from agents.lab import LabError
+from agents.run_live import live_report
+
 OUTPUT = ROOT / "reconciliation" / "root_cause_report.json"
 
 
@@ -27,8 +29,7 @@ def analyse(snapshot, report):
         raise ValueError("Work order mismatch between sources")
 
     evidence = report.get("data_provenance", {})
-    if not evidence.get("erp_quantity_verified"):
-        raise ValueError("Live ERPNext verification is required")
+    erp_known = bool(evidence.get("erp_quantity_verified"))
 
     erp_reports = [
         a for a in report["agents"]
@@ -40,7 +41,7 @@ def analyse(snapshot, report):
     erp_qty_raw = erp_reports[0]["evidence"].get(
         "manufactured_quantity"
     )
-    if erp_qty_raw is None:
+    if erp_known and erp_qty_raw is None:
         raise ValueError("ERP quantity missing")
 
     target = qty(p["target_quantity"])
@@ -86,11 +87,34 @@ def analyse(snapshot, report):
             "execution_status": "NOT_EXECUTED"
         })
 
+    if not erp_known:
+        add(
+            "ERP_ORDER_NOT_READ",
+            "HIGH",
+            evidence.get("erp_problem") or "ERPNext gave no quantity",
+            "The order may be missing in ERPNext, or ERPNext "
+            "may be unavailable.",
+            "Check the order in ERPNext, then investigate again. "
+            "Nothing about ERP is concluded in this report."
+        )
+
+    if erp_known and evidence.get("erp_target") is not None \
+            and qty(evidence["erp_target"]) != target:
+        add(
+            "TARGET_MISMATCH",
+            "HIGH",
+            f"ERP target={qty(evidence['erp_target'])}; "
+            f"MES target={target}",
+            "The order quantity may have been changed in one "
+            "system only.",
+            "Compare the order quantity in ERPNext and the MES."
+        )
+
     if target > 0 and good > target:
         add(
             "TARGET_CONTROL_FAILURE",
             "HIGH",
-            f"MES good={good}; ERP target={target}; "
+            f"MES good={good}; order target={target}; "
             f"excess={good-target}",
             "The simulator or work-order assignment may "
             "lack a production target stop condition.",
@@ -122,7 +146,7 @@ def analyse(snapshot, report):
             "Reconcile posting records before any retry."
         )
 
-    if erp_qty != posted_qty:
+    if erp_known and erp_qty != posted_qty:
         add(
             "ERP_BATCH_RECONCILIATION",
             "HIGH",
@@ -173,7 +197,7 @@ def analyse(snapshot, report):
         "sources": ["ERPNext", "PostgreSQL MES"],
         "summary": {
             "erp_target": str(target),
-            "erp_manufactured": str(erp_qty),
+            "erp_manufactured": str(erp_qty) if erp_known else None,
             "mes_good": str(good),
             "mes_rejected": str(rejected),
             "yield_percent": f"{yield_percent:.2f}",
@@ -202,37 +226,22 @@ def analyse(snapshot, report):
 
 
 def main():
-    # Reuse the existing working ERP/MES investigation.
-    subprocess.run(
-        [sys.executable, str(ROOT / "agents" / "run_live.py")],
-        check=True
-    )
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    result = analyse(*live_report(sys.argv[1]))
+    OUTPUT.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
-    snapshot = json.loads(
-        SNAPSHOT.read_text(encoding="utf-8-sig")
-    )
-    report = json.loads(
-        REPORT.read_text(encoding="utf-8-sig")
-    )
-
-    result = analyse(snapshot, report)
-
-    OUTPUT.write_text(
-        json.dumps(result, indent=2),
-        encoding="utf-8"
-    )
-
-    print("\n=== SPRINT 3 ROOT CAUSE INVESTIGATION ===")
-    print("Work Order:", result["work_order"])
+    print("\n=== ROOT CAUSE INVESTIGATION ===")
+    print("Work order:", result["work_order"])
     print("Findings:", len(result["findings"]))
-    print("Actions:", len(result["corrective_actions"]))
     print("Governance:", result["governance"]["decision"])
-    print("ERP Writes:", result["governance"]["erp_write_performed"])
-    print("Report:", OUTPUT)
-
+    print("ERP writes:", result["governance"]["erp_write_performed"])
     for f in result["findings"]:
         print(f["severity"], f["code"])
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except LabError as error:
+        raise SystemExit(str(error))

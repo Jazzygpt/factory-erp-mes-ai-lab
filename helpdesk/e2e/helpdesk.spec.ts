@@ -38,3 +38,16 @@ test('a repeated question becomes self-service', async ({ page }) => {
   await expect(group).toContainText('Guide by Jazz')
   await expect(await ask()).toContainText('From a published guide')
 })
+
+test('a person decides on a suggested cause and can follow its links', async ({ page }) => {
+  await page.goto('/#investigations')
+  const card = page.getByRole('article').filter({ hasText: 'SAMPLE-WO-102' })
+  await expect(card).toContainText('Suggested cause: Batches not created')
+  await card.getByText('Linked records').click()
+  await expect(card).toContainText('work order (about)')
+  await card.getByRole('button', { name: 'Reject' }).click()
+  await expect(card.getByRole('alert')).toHaveText('Type your name first')
+  await card.getByLabel('Your name').fill('Jazz')
+  await card.getByRole('button', { name: 'Reject' }).click()
+  await expect(card).toContainText('Rejected by Jazz')
+})

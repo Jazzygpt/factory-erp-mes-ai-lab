@@ -58,7 +58,7 @@ export function judge(f: OrderFacts): Order {
   }
 }
 
-/** Reads the MES and judges every order. Orders with problems come first. */
+/** Reads the shared list (model/objects.json) and judges every order. Orders with problems come first. */
 export async function listOrders(db: Db): Promise<Order[]> {
   const { rows } = await db.query<Omit<OrderFacts, 'lateMaterial'>>(
     `WITH steps AS (
@@ -69,20 +69,13 @@ export async function listOrders(db: Db): Promise<Order[]> {
        SELECT machine_id, sum(made)::float8 / nullif(extract(epoch FROM max(sample_time) - min(sample_time)) / 3600, 0) AS per_hour
        FROM steps GROUP BY machine_id HAVING max(sample_time) - min(sample_time) >= interval '30 minutes'
      )
-     SELECT w.work_order_id AS id, w.product, w.machine_id AS machine, w.status AS "dbStatus", w.target_quantity AS target,
-            coalesce(p.good_quantity, 0) AS good, coalesce(p.rejected_quantity, 0) AS rejected,
-            coalesce(b.erp_manufactured_baseline, 0) + coalesce(e.posted, 0)::int AS "postedToErp",
-            s.machine_status AS "machineStatus",
-            CASE WHEN a.work_order_id IS NOT NULL THEN floor(extract(epoch FROM now() - s.sample_time) / 60)::int END AS "minutesSinceSignal",
+     SELECT w.id, w.product, w.machine_id AS machine, w.status AS "dbStatus", w.target_quantity AS target,
+            w.good_quantity AS good, w.rejected_quantity AS rejected, w.erp_manufactured_baseline + w.posted_quantity AS "postedToErp",
+            m.status AS "machineStatus", floor(extract(epoch FROM now() - m.last_signal_at) / 60)::int AS "minutesSinceSignal",
             pace.per_hour AS "partsPerHour"
-     FROM work_orders w
-     LEFT JOIN work_order_progress p USING (work_order_id)
-     LEFT JOIN erp_production_baselines b USING (work_order_id)
-     LEFT JOIN (SELECT work_order_id, sum(quantity) AS posted FROM erp_production_batches WHERE status = 'POSTED' GROUP BY 1) e USING (work_order_id)
-     LEFT JOIN machine_active_order a USING (work_order_id)
-     LEFT JOIN pace ON pace.machine_id = a.machine_id
-     LEFT JOIN LATERAL (SELECT machine_status, sample_time FROM machine_samples m
-                        WHERE m.machine_id = a.machine_id ORDER BY sample_time DESC LIMIT 1) s ON true
+     FROM shared.work_order w
+     LEFT JOIN shared.machine m ON m.active_work_order_id = w.id
+     LEFT JOIN pace ON pace.machine_id = m.id
      ORDER BY w.created_at DESC`, [RATE_HOURS])
   const late = (await supplierOrders(db)).filter((s) => s.daysLate > 0)
   return rows

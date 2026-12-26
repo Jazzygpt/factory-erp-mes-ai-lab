@@ -5,6 +5,8 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Db } from './db.ts'
 import { collectFacts, decide, listDrafts, Refused, saveDraft, writeByRules } from './drafts.ts'
+import { decideProposal, listInvestigations } from './investigations.ts'
+import { getObject, MODEL } from './objects.ts'
 import { listOrders } from './orders.ts'
 import { ask, publishGuide, support } from './questions.ts'
 import { supplierOrders } from './suppliers.ts'
@@ -30,6 +32,19 @@ export function buildApp(db: Db, logger = false): FastifyInstance {
   app.get('/api/supplier-orders', () => supplierOrders(db))
   app.get('/api/support', () => support(db))
   app.get('/api/drafts', () => listDrafts(db))
+
+  // The shared list. The AI tools of the lab read the same definition and the same views.
+  app.get('/api/objects', async () => MODEL)
+  app.get('/api/objects/:type/:id', (r) => {
+    const q = z.object({ type: z.string().max(40), id: z.string().max(100) }).parse(r.params)
+    return getObject(db, q.type, q.id)
+  })
+  app.get('/api/investigations', () => listInvestigations(db))
+  app.post('/api/proposals/:id/decision', async (r) => {
+    const q = z.object({ approve: z.boolean(), name }).parse(r.body)
+    await decideProposal(db, id.parse(r.params).id, q.approve, q.name)
+    return { ok: true }
+  })
 
   app.post('/api/questions', (r) => ask(db, z.object({ text: z.string().trim().min(3, 'Type a question').max(300) }).parse(r.body).text))
 

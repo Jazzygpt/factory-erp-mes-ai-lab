@@ -1,6 +1,7 @@
 # Demo with invented data: docker compose up --build, then open http://localhost:8090
 # The passwords below protect nothing real. The database is not reachable from outside these containers.
 name: factory-helpdesk-demo
+x-build: &build { context: ., additional_contexts: { model: ../model } }     # the shared list of objects
 services:
   db:
     image: postgres:16
@@ -8,17 +9,17 @@ services:
     volumes: ['../database/schema.sql:/docker-entrypoint-initdb.d/001_mes.sql:ro']
     healthcheck: { test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U factory -d manufacturing'], interval: 2s, retries: 30 }
   setup:
-    build: .
+    build: *build
     command: ['node', 'server/setup.ts']
     environment: { OWNER_DATABASE_URL: 'postgres://factory:demo-owner@db/manufacturing', HELPDESK_DB_PASSWORD: demo-app, SAMPLE_DATA: 'yes' }
     depends_on: { db: { condition: service_healthy } }
   app:
-    build: .
+    build: *build
     environment: { DATABASE_URL: 'postgres://helpdesk_app:demo-app@db/manufacturing' }
     ports: ['127.0.0.1:8090:8090']
     depends_on: { setup: { condition: service_completed_successfully } }
   simulator:
-    build: .
+    build: *build
     command: ['node', 'server/simulator.ts']
     environment: { OWNER_DATABASE_URL: 'postgres://factory:demo-owner@db/manufacturing' }
     depends_on: { setup: { condition: service_completed_successfully } }

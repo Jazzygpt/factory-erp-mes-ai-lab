@@ -2,21 +2,19 @@
 
 The AI (Claude, through the MCP server) weighs the evidence and suggests a cause. This file decides
 what it may see, and check() refuses a suggestion that the evidence does not support.
-Nothing here can approve a robot task, change stock or write to the MES.
+Nothing here can approve a robot task or change stock. An accepted suggestion is saved for a person.
 """
 import json
-import os
 import re
-import subprocess
-import urllib.error
-import urllib.parse
-import urllib.request
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from agents.lab import invented, read_erp, read_mes, save_finding, shared_ready
+
 REPORTS = ROOT / "reconciliation"
-DATABASE = "automotive-assembly-lab-postgres-1"
 PREFIX = "LIDAR TEST "
 # Only these two look at the demo rack. The MES also holds scans of random practice racks.
 SCANNERS = ("lidar-demo-rack", "robot-sim")
@@ -28,43 +26,6 @@ CAUSES = {
     "ARRIVAL_NOT_RECORDED": "Stock is here, and ERP has no movement into this slot",
     "NOT_ENOUGH_EVIDENCE": "The evidence does not favour one cause",
 }
-
-
-def read_mes(sql):
-    """Read from the MES. PostgreSQL itself refuses any change on this connection."""
-    command = ["docker", "exec", "-e", "PGOPTIONS=-c default_transaction_read_only=on", DATABASE,
-               "psql", "-U", "factory", "-d", "manufacturing", "-tA", "-v", "ON_ERROR_STOP=1",
-               "-c", f"SELECT coalesce(json_agg(t), '[]') FROM ({sql}) t"]
-    result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=30)
-    if result.returncode:
-        raise RuntimeError("The MES database could not be read: " + result.stderr.strip()[:300])
-    return json.loads(result.stdout)
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):          # never send the key to another address
-        return None
-
-
-def read_erp(doctype, fields, filters):
-    """Read ERPNext. Only GET is ever used."""
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / "mcp-server" / ".env", override=False)
-    key, secret = os.getenv("ERPNEXT_API_KEY"), os.getenv("ERPNEXT_API_SECRET")
-    if not key or not secret:
-        raise RuntimeError("no ERPNext key is set for the MCP server")
-    base = os.getenv("ERPNEXT_URL", "http://localhost:8080").rstrip("/")
-    query = urllib.parse.urlencode({"fields": json.dumps(fields), "filters": json.dumps(filters),
-                                    "limit_page_length": 0, "order_by": "creation asc"})
-    request = urllib.request.Request(f"{base}/api/resource/{urllib.parse.quote(doctype)}?{query}",
-                                     headers={"Authorization": f"token {key}:{secret}", "Accept": "application/json"})
-    try:
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
-            return json.load(response)["data"]
-    except urllib.error.HTTPError as error:
-        raise RuntimeError(f"ERPNext refused to show {doctype} ({error.code})") from None
-    except (OSError, ValueError):
-        raise RuntimeError("ERPNext could not be reached") from None
 
 
 def mismatches():
@@ -139,17 +100,14 @@ def problems_with(e, cause, evidence_ids, reasoning, next_check):
         bad.append("Use at least two different facts")
     if not reasoning.strip() or not next_check.strip():
         bad.append("Give both the reasoning and the next check")
-    # Any slot or document it names must be in the evidence
-    known = json.dumps(e, ensure_ascii=False).upper()
-    named = set(re.findall(r"\bR\d+C\d+\b|\b[A-Z]{2,}(?:-[A-Z0-9]+)*-\d{3,}\b", (reasoning + " " + next_check).upper()))
-    invented = sorted(n for n in named if not re.search(rf"(?<![A-Z0-9-]){re.escape(n)}(?![A-Z0-9-])", known))
-    if invented:
-        bad.append("Not in the evidence: " + ", ".join(invented))
+    made_up = invented(reasoning + " " + next_check, e)       # any slot, document or figure must be in the evidence
+    if made_up:
+        bad.append("Not in the evidence: " + ", ".join(made_up))
 
     if cause == "NOT_ENOUGH_EVIDENCE":
         return bad
     if facts["TASK"]["status"] != "CONFIRMED":
-        bad.append("The robot has not confirmed this mistake, so no cause can be suggested yet")
+        bad.append("The robot has not confirmed this mistake, so only NOT_ENOUGH_EVIDENCE can be saved")
     if "ERP_IN" not in facts:
         return bad + ["ERP history could not be read, so only NOT_ENOUGH_EVIDENCE is possible"]
     missing_stock = e["problem"] == "MISSING STOCK"
@@ -168,7 +126,7 @@ def problems_with(e, cause, evidence_ids, reasoning, next_check):
 
 
 def check(task_id, cause, evidence_ids, reasoning, next_check):
-    """Test a suggestion against fresh evidence. Only an accepted one is saved, as a local file."""
+    """Test a suggestion against fresh evidence. Only an accepted one is saved."""
     e = evidence(task_id)
     if "error" in e:
         return e
@@ -183,5 +141,9 @@ def check(task_id, cause, evidence_ids, reasoning, next_check):
     REPORTS.mkdir(exist_ok=True)
     path = REPORTS / f"stock_finding_task_{e['task_id']}.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    return {"accepted": True, "saved_as": path.name, "suggested_cause": cause, "cause_confirmed": False,
-            "decision": "HUMAN_REVIEW_REQUIRED"}
+    answer = {"accepted": True, "saved_as": path.name, "suggested_cause": cause, "cause_confirmed": False,
+              "decision": "HUMAN_REVIEW_REQUIRED"}
+    if shared_ready():          # also on the shared list, where a person can decide on the next check
+        answer["saved_on_shared_list"] = save_finding("robot_task", e["task_id"], cause, report["reasoning"],
+                                                      report["evidence_used"], report["next_check"])
+    return answer

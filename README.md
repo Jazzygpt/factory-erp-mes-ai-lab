@@ -29,6 +29,12 @@ When a lidar scan of the rack disagrees with ERP stock, the MES raises a task. A
 
 Built with C++, Rust, Python and ROS 2. The rack, sensor and robot are simulated. [How the lidar check works, including its results on real recorded scans](lidar/README.md).
 
+## One shared list, and an AI that is tested
+
+The AI tools and the help desk read the same [list of factory objects](model/README.md): work order, batch, serial, machine, stock, investigation and proposal, plus the camera, rack and robot records. Claude can investigate any work order and save a suggestion. A named person decides, and nothing is posted to ERP.
+
+**Tested on 23 planted problems:** the right cause was saved in 22 (Claude Haiku) and 21 (Claude Sonnet). First tries were right in 20 and 19, before fixed rules stepped in. [See every failure](evaluation/README.md).
+
 ## The lab behind it
 
 A hands-on automotive assembly lab connecting an ERP system, a simulated manufacturing execution environment, shop-floor telemetry and an AI-accessible investigation layer. The project demonstrates how manufacturing data can be collected, reconciled, traced to individual transactions and presented for evidence-based human review.
@@ -51,6 +57,8 @@ The repository now includes source for the local camera inspection app and a Doc
 | Docker OPC UA source | [opcua-source/README.md](opcua-source/README.md) | Deployed on the existing lab; delivery, duplicate replay and restart recovery verified live (12 Dec 2026). |
 | Lidar stock check | [lidar/README.md](lidar/README.md) | Simulated rack scans stored in the live MES and compared with ERPNext stock (25 Dec 2026). Detector also tested on 3,277 real recorded scans: 52.3% of labelled objects found cleanly. No physical sensor. |
 | Robot rescan | [lidar/rescan/README.md](lidar/rescan/README.md) | Stock mismatch to MES task, human approval, simulated ROS 2 robot, result back in the MES (25 Dec 2026). No physical robot. |
+| Shared list of objects | [model/README.md](model/README.md) | Tested on 26 Dec 2026 with real PostgreSQL and a stand-in for ERPNext. Not installed on the laptop lab yet. |
+| AI evaluation | [evaluation/README.md](evaluation/README.md) | 23 planted problems, two models, one run each. Failures published. |
 | AI stock investigation | [lidar/investigation/README.md](lidar/investigation/README.md) | Claude suggests causes for confirmed stock mistakes; fixed rules can refuse them (25 Dec 2026) |
 | ISA-95 mapping | [One-page architecture PDF](docs/Zebline_ISA95_Architecture.pdf) and [mapping notes](docs/ISA95_Mapping.md) | Functional activity mapping, with simulated signals and implementation limits labelled. |
 | Validation | [Validation record](docs/VALIDATION.md) | Component checks and live laptop deployment results. |
@@ -81,7 +89,7 @@ Machine signals are simulated; protocols, transport, database and failure handli
 - **Traceability:** Serial-to-batch, work-order and ERP manufacturing transaction references where those links exist.
 - **Deterministic reconciliation:** Comparison of ERP manufactured quantities, MES batches and submitted manufacturing Stock Entries, including unmatched transactions.
 - **AI-assisted investigation:** Five rule-based Python modules check the data and propose possible causes and actions. Claude calls them through FastMCP and does the reasoning. The modules are fixed rules, not AI models.
-- **Governance:** Investigation and proposal generation remain read-only against ERPNext and MES; exceptions require human review rather than automatic remediation.
+- **Governance:** The AI reads ERPNext and MES production data and cannot change either. It can save a suggestion, which waits for a named person.
 
 ## System architecture
 
@@ -155,6 +163,8 @@ The investigation workflow combines role-specific analysis across production, ma
 
 | Module | Responsibility |
 | --- | --- |
+| `agents/lab.py` | The one place that reads the MES and ERPNext, and saves a suggestion |
+| `agents/order_investigation.py` | Gather the facts on any work order and refuse a suggested cause they do not support |
 | `agents/run_live.py` | Gather live ERP and MES evidence and produce an investigation snapshot |
 | `agents/root_cause.py` | Analyse discrepancies, rank findings and recommend corrective actions |
 | `agents/batch_audit.py` | Match MES batches to submitted ERP manufacturing Stock Entries |
@@ -163,7 +173,7 @@ The investigation workflow combines role-specific analysis across production, ma
 | `agents/stock_investigation.py` | Gather evidence on a stock mistake and refuse a suggested cause the evidence does not support |
 | `mcp-server/server.py` | Expose investigation functions to Claude Desktop through FastMCP |
 
-Verified MCP capabilities include `work_order_progress`, `mes_batches`, `trace_serial`, `investigate_work_order`, `investigate_root_cause`, `investigate_integrated_work_order`, `stock_mismatches`, `stock_mismatch_evidence` and `check_stock_finding`. These tools enable both targeted queries and a combined investigation of a manufacturing work order.
+Verified MCP capabilities include `work_order_progress`, `mes_batches`, `trace_serial`, `investigate_work_order`, `investigate_root_cause`, `investigate_integrated_work_order`, `stock_mismatches`, `stock_mismatch_evidence` and `check_stock_finding`. Newer tools (`work_order_evidence`, `save_order_finding`, `shared_objects`, `list_shared_objects`, `get_shared_object`) are tested, but not yet used on the laptop lab. These tools enable both targeted queries and a combined investigation of a manufacturing work order.
 
 ## Verified demonstration: work-order reconciliation
 
@@ -212,7 +222,7 @@ The root-cause explanations remain **hypotheses until independently verified**. 
 
 ## Run the investigation
 
-With the local ERPNext, PostgreSQL MES and MCP environment already configured and running, execute from the repository root:
+With the local ERPNext, PostgreSQL MES and MCP environment already configured and running, execute from the repository root. Any work order the MES knows will do:
 
 ```powershell
 py .\agents\integrated_investigation.py MFG-WO-2026-00003
@@ -238,6 +248,8 @@ Do not modify ERP or MES data.
 ## Governance and safety boundaries
 
 - The integrated investigation is **read-only** against the ERP and MES source systems.
+- A suggestion the AI saves goes to the shared list as `WAITING`. The database lets the AI add one, and not approve, change or delete one.
+- Approving a proposal records a decision. A person carries it out.
 - The posting agent generates **proposals**, not manufacturing transactions.
 - `HUMAN_REVIEW_REQUIRED` is an investigation decision, **not** a completed approval workflow.
 - No AI-initiated Stock Entry creation, work-order closure or automatic corrective-action execution is enabled.
@@ -250,6 +262,8 @@ Do not modify ERP or MES data.
 | Location | Contents |
 | --- | --- |
 | `agents/` | Live investigation, batch auditing, root-cause analysis and proposal generation |
+| `model/` | The shared list of objects and links, used by the AI tools and the help desk |
+| `evaluation/` | Planted problems, the AI's unedited answers, and the marking |
 | `mcp-server/` | FastMCP implementation and tool definitions |
 | `node-red/` | Exported integration flow configuration |
 | `database/` | MES database materials |
@@ -270,10 +284,12 @@ Do not modify ERP or MES data.
 | Lidar stock check | Rack scan to MES to ERP comparison | **Verified in local lab** with simulated scans; physical sensor not tested |
 | Robot rescan | Mismatch to approved task to robot scan to MES result | **Verified in local lab** with a simulated robot; physical robot not tested |
 | ISA-95 mapping | One-page functional architecture | Documented; no certification or companion-model conformance claimed |
-| Human approval | Named approval and a decision record | Working for robot rescans and help desk drafts; planned for ERP corrections |
+| Any work order | Investigation no longer tied to one order | Tested with 17 planted orders; not yet run on the laptop lab |
+| Shared list of objects | Same records for the AI, help desk, camera, lidar and robot | Tested; not yet installed on the laptop lab |
+| Human approval | Named approval and a decision record | Working for robot rescans, help desk drafts and AI proposals. Carrying out an ERP correction stays manual |
 | Production controls | Work-order target enforcement and counter baseline handling | Planned |
 | Integration reliability | Repeatable batch generation, posting idempotency and safer retry behaviour | Planned |
-| Engineering quality | Automated tests | Help desk tests run in GitHub Actions; other modules' tests are run by hand; live camera acceptance pending |
+| Engineering quality | Automated tests | Help desk, investigation and shared list tests run in GitHub Actions; other modules' tests are run by hand; live camera acceptance pending |
 
 ## Project context
 

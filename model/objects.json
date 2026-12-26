@@ -1,0 +1,73 @@
+{
+  "about": "The shared list of factory objects. The AI tools and the help desk both read this file and the database views named in it.",
+  "rules": [
+    "The AI only reads and suggests. It can save an investigation and a proposal, and nothing else.",
+    "Only a named person can approve or reject a proposal.",
+    "Approving a proposal records a decision. It does not post to ERP, change stock or start a machine."
+  ],
+  "objects": {
+    "work_order": {
+      "meaning": "An order to make a quantity of one product",
+      "comes_from": "MES tables work_orders, work_order_progress and erp_production_baselines",
+      "state": "The order is real in ERPNext and the MES. The production counts come from a simulated machine."
+    },
+    "batch": {
+      "meaning": "A group of good parts from one work order, posted to ERP together",
+      "comes_from": "MES table erp_production_batches",
+      "state": "Real record, simulated parts"
+    },
+    "serial": {
+      "meaning": "One single part",
+      "comes_from": "MES table mes_unit_serials",
+      "state": "Real record, simulated part"
+    },
+    "machine": {
+      "meaning": "A machine, and the last signal it sent",
+      "comes_from": "MES tables machine_samples and machine_active_order",
+      "state": "Simulated. No physical machine is connected."
+    },
+    "stock": {
+      "meaning": "A stock document in ERP that says parts were made",
+      "comes_from": "The ERP document number the MES keeps on each batch. ERPNext holds the full record.",
+      "state": "Real document in ERPNext, simulated parts. A document the MES does not know about is found only by asking ERPNext."
+    },
+    "investigation": {
+      "meaning": "A suggested cause for a problem, with the facts it was based on. Never a confirmed cause.",
+      "comes_from": "Saved by the AI tools after fixed rules have checked it",
+      "state": "Real record"
+    },
+    "proposal": {
+      "meaning": "One action a person should consider. It waits until a named person decides.",
+      "comes_from": "Saved with an investigation. Decided in the help desk.",
+      "state": "Real record. Carrying out the action is done by a person, outside this system."
+    },
+    "inspection": {
+      "meaning": "What a camera saw in one picture",
+      "comes_from": "MES table vision.inspection_results",
+      "state": "Tested with photos. The live phone camera to MES link is not confirmed yet. It finds objects and does not judge quality."
+    },
+    "rack_slot": {
+      "meaning": "One place on the rack, and what the last scan saw there",
+      "comes_from": "MES tables lidar.scans and lidar.slot_observations",
+      "state": "Simulated lidar and rack"
+    },
+    "robot_task": {
+      "meaning": "A request to check one rack slot. A named person must approve it first.",
+      "comes_from": "MES table lidar.rescan_tasks",
+      "state": "Real approval record, simulated robot"
+    }
+  },
+  "links": [
+    { "from": "work_order", "link": "runs_on", "to": "machine", "meaning": "The machine the order is planned on" },
+    { "from": "work_order", "link": "has_batch", "to": "batch", "meaning": "Parts of this order that were grouped" },
+    { "from": "batch", "link": "contains", "to": "serial", "meaning": "The parts in the batch" },
+    { "from": "batch", "link": "posted_as", "to": "stock", "meaning": "The ERP document the MES has for this batch" },
+    { "from": "investigation", "link": "about", "to": "work_order", "meaning": "The order that was investigated" },
+    { "from": "investigation", "link": "about", "to": "robot_task", "meaning": "The stock mistake that was investigated" },
+    { "from": "investigation", "link": "suggests", "to": "proposal", "meaning": "The action it suggests" },
+    { "from": "inspection", "link": "looked_at_order", "to": "work_order", "meaning": "The order named on the camera record" },
+    { "from": "inspection", "link": "looked_at_part", "to": "serial", "meaning": "The part named on the camera record" },
+    { "from": "robot_task", "link": "for_order", "to": "work_order", "meaning": "The order whose stock is being checked" },
+    { "from": "robot_task", "link": "checks", "to": "rack_slot", "meaning": "The slot the robot scans" }
+  ]
+}

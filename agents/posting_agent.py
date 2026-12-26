@@ -1,4 +1,4 @@
-﻿import json
+import json
 from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -17,6 +17,8 @@ def build_proposal(report):
     findings = report["findings"]
 
     target = num(summary["erp_target"])
+    if summary["erp_manufactured"] is None:
+        raise SystemExit("ERPNext was not read, so no posting can be proposed")
     erp = num(summary["erp_manufactured"])
     good = num(summary["mes_good"])
     batch_qty = num(summary["mes_batch_quantity"])

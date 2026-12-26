@@ -12,6 +12,7 @@ A small web app that lets operators and supervisors answer their own questions, 
 | Ask | Answers "where is order 102?" from live MES data, with the figures it used |
 | Handover | Drafts a shift handover. A named person corrects and approves it |
 | Suppliers | Drafts a message about late material. Nothing is sent by the app |
+| Investigations | Shows causes the AI suggested. A named person approves or rejects the proposed action. Nothing is posted to ERP |
 | Repeated questions | Groups questions nobody has answered. Once a person writes a guide, the app answers them |
 
 ## Try it
@@ -53,6 +54,8 @@ flowchart LR
 | File | Job |
 | --- | --- |
 | `server/orders.ts` | Reads the MES and decides which orders have a problem |
+| `server/objects.ts` | Reads the [shared list of factory objects](../model/README.md), the same one the AI tools use |
+| `server/investigations.ts` | Lists suggested causes and records a person's decision |
 | `server/questions.ts` | Matches a question to an order or a guide, and groups repeats |
 | `server/drafts.ts` | Collects facts, writes and checks drafts, records decisions |
 | `server/mcp.ts` | The five tools Claude can use |
@@ -73,7 +76,7 @@ flowchart LR
 
 ## Tests
 
-There are 18 tests: 7 check the rules on their own, 8 run against a real PostgreSQL database, and 3 use a browser to cover the main jobs. GitHub Actions runs all of them, and starts the demo with the command above, on every pull request.
+There are 22 tests: 7 check the rules on their own, 11 run against a real PostgreSQL database, and 4 use a browser to cover the main jobs. GitHub Actions runs all of them, and starts the demo with the command above, on every pull request.
 
 ```
 npm ci
@@ -85,6 +88,7 @@ npm run e2e                                   # with the demo running
 ## Not done yet
 
 - **No sign-in.** People type their name. A real site needs company sign-in before approvals mean anything.
+- **The investigation in the demo is an invented example.** In the lab, Claude saves them through the lab's MCP server. That link is tested, but not yet installed on the laptop lab.
 - **Supplier orders are sample rows**, not read from ERPNext.
 - **Order matching is simple.** It uses the order number and keywords, not language understanding.
 - **Not used in a real factory.** This is a portfolio project with simulated data.
