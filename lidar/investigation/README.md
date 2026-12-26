@@ -16,10 +16,12 @@ The code is in [`agents/stock_investigation.py`](../../agents/stock_investigatio
 
 ## A suggestion is refused when
 
-- it names a slot, document or fact that is not in the evidence
+- it names a slot, document, figure or fact that is not in the evidence
 - the evidence contradicts it, for example "moved without a record" when no scan ever saw stock there
 - the robot has not confirmed the mistake, or ERP could not be read. Only `NOT_ENOUGH_EVIDENCE` is then possible
 - it rests on fewer than two facts
+
+Since 26 December 2026, an accepted suggestion can also be saved on the [shared list](../../model/README.md), where a named person decides on the next check. This is tested, and not yet installed on the laptop lab.
 
 MES queries run in a PostgreSQL read-only transaction, and ERPNext is called with `GET` only.
 

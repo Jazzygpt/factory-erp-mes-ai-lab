@@ -48,6 +48,9 @@ th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--li
 tr:last-child td { border-bottom: 0; }
 th { color: var(--quiet); font-size: 14px; }
 .late { color: var(--problem); font-weight: 600; }
+.links { list-style: none; padding: 0; margin-top: 8px; font-size: 15px; }
+.links li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.action { margin: 10px 0; padding: 10px 12px; background: var(--page); border-radius: 4px; }
 pre { white-space: pre-wrap; font: inherit; margin: 12px 0; overflow-wrap: anywhere; }
 pre.facts { font: 13px/1.5 ui-monospace, monospace; max-height: 320px; overflow: auto; }
 details { margin-top: 12px; }

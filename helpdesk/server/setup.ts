@@ -1,6 +1,7 @@
 // Adds the help desk tables. Needs the database owner's sign-in, which the app itself never gets.
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
+import { modelFile } from './objects.ts'
 
 export async function setup(ownerUrl: string, appPassword: string, sample: boolean): Promise<void> {
   const sql = (name: string) => readFile(new URL(`../sql/${name}`, import.meta.url), 'utf8')
@@ -12,6 +13,7 @@ export async function setup(ownerUrl: string, appPassword: string, sample: boole
       if (real.rowCount) throw new Error('This database has real work orders. Sample data was not loaded.')
     }
     await db.query(await sql('005_helpdesk.sql'))
+    await db.query(await readFile(modelFile('shared_objects.sql'), 'utf8'))
     await db.query(`ALTER ROLE helpdesk_app PASSWORD ${pg.escapeLiteral(appPassword)}`)
     if (sample) await db.query(await sql('sample_data.sql'))
   } finally {

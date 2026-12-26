@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import type { Draft, Order, Support } from '../shared/types.ts'
+import type { Draft, Investigation, Order, SharedObject, Support } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import type { Db } from '../server/db.ts'
 import { freshDb } from './setup-db.ts'
@@ -69,4 +69,31 @@ test('the database refuses what the app should never do', async () => {
   await expect(db.query('DELETE FROM helpdesk.drafts')).rejects.toThrow(/permission denied/)
   const { id } = (await post('/api/drafts/by-rules', { kind: 'HANDOVER' })).body
   await expect(db.query("UPDATE helpdesk.drafts SET body = 'changed' WHERE id = $1", [id])).rejects.toThrow(/cannot be changed/)
+})
+
+test('the help desk reads the same shared list as the AI tools', async () => {
+  const model = await get<{ objects: Record<string, unknown> }>('/api/objects')
+  expect(Object.keys(model.objects)).toEqual(expect.arrayContaining(['work_order', 'batch', 'serial', 'machine', 'stock', 'investigation', 'proposal']))
+  const order = await get<SharedObject>('/api/objects/work_order/SAMPLE-WO-102')
+  expect(order.record).toMatchObject({ target_quantity: 800, batch_quantity: 310 })
+  expect(order.linksTo).toEqual([{ link: 'has_batch', type: 'batch', id: 'SAMPLE-B-2' }, { link: 'runs_on', type: 'machine', id: 'PRESS-02' }])
+  expect(order.linkedFrom).toEqual([{ link: 'about', type: 'investigation', id: '1' }])
+  expect((await app.inject('/api/objects/work_order/NOPE')).statusCode).toBe(409)
+  expect((await app.inject('/api/objects/pg_user/x')).statusCode).toBe(409)
+})
+
+test('only a named person decides a proposal, and only once', async () => {
+  expect((await post('/api/proposals/1/decision', { approve: true, name: '' })).status).toBe(400)
+  expect((await post('/api/proposals/1/decision', { approve: true, name: 'Jazz' })).status).toBe(200)
+  expect((await post('/api/proposals/1/decision', { approve: false, name: 'Jazz' })).status).toBe(409)
+  expect((await get<Investigation[]>('/api/investigations'))[0]!.proposal).toMatchObject({ status: 'APPROVED', decidedBy: 'Jazz' })
+  await expect(db.query("INSERT INTO shared.investigations (about_type, about_id, suggested_cause, reasoning, evidence, suggested_by) VALUES ('work_order','x','x','x','{}','CLAUDE')")).rejects.toThrow(/permission denied/)
+  await expect(db.query("UPDATE shared.proposals SET action = 'changed'")).rejects.toThrow(/permission denied/)
+})
+
+test('approving a proposal changes nothing in the MES', async () => {
+  const all = async () => (await db.query('SELECT (SELECT json_agg(b ORDER BY batch_id) FROM erp_production_batches b) AS b, (SELECT json_agg(w ORDER BY work_order_id) FROM work_orders w) AS w')).rows
+  const before = await all()
+  await post('/api/proposals/1/decision', { approve: true, name: 'Jazz' })
+  expect(await all()).toEqual(before)
 })

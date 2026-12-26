@@ -1,0 +1,24 @@
+name: Investigation and shared list
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: factory, POSTGRES_PASSWORD: test-only, POSTGRES_DB: lab_test }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U factory" --health-interval 2s --health-retries 30
+    env: { MES_DATABASE_URL: 'postgres://factory:test-only@127.0.0.1:5432/lab_test' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install pytest fastmcp python-dotenv
+      - run: python -m pytest agents/tests -q
+      - name: Mark the saved AI answers again
+        run: python evaluation/score.py

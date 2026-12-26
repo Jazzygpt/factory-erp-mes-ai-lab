@@ -28,3 +28,16 @@ export type Answer = {
 
 export type QuestionGroup = { id: number; title: string; asked: number; lastAsked: string | null; guide: string | null; guideBy: string | null }
 export type Support = { asked: number; withoutPerson: number; needPerson: number; groups: QuestionGroup[] }
+
+export type ObjectLink = { link: string; type: string; id: string }
+export type SharedObject = {
+  type: string; id: string; record: Record<string, unknown>
+  about: { meaning: string; comes_from: string; state: string }
+  linksTo: ObjectLink[]; linkedFrom: ObjectLink[]
+}
+
+export type Investigation = {
+  id: string; aboutType: string; aboutId: string; suggestedCause: string; reasoning: string; suggestedBy: 'CLAUDE' | 'SAMPLE'
+  createdAt: string; evidence: unknown
+  proposal: { id: string; action: string; status: 'WAITING' | 'APPROVED' | 'REJECTED'; decidedBy: string | null; decidedAt: string | null }
+}

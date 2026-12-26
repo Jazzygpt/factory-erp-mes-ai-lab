@@ -1,5 +1,6 @@
 import type { Order } from '../shared/types.ts'
 import { useData } from './api.ts'
+import { Linked } from './Linked.tsx'
 
 const tone = (o: Order) => (o.finished ? 'done' : o.problems.length ? 'problem' : 'good')
 const label = (o: Order) => (o.finished ? 'Finished' : o.problems.length ? `${o.problems.length} to check` : 'On track')
@@ -23,6 +24,7 @@ export function Orders() {
           {o.problems.length > 0 && (
             <ul className="problems">{o.problems.map((p) => <li key={p.text}><strong>{p.text}</strong> {p.action}</li>)}</ul>
           )}
+          <Linked type="work_order" id={o.id} />
         </article>
       ))}
     </section>

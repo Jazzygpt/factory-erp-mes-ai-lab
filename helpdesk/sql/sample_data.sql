@@ -2,7 +2,7 @@
 BEGIN;
 TRUNCATE helpdesk.drafts, helpdesk.fact_packs, helpdesk.questions, helpdesk.question_groups, helpdesk.supplier_orders,
     public.machine_samples, public.machine_active_order, public.work_order_progress, public.erp_production_batches,
-    public.erp_production_baselines, public.work_orders RESTART IDENTITY CASCADE;
+    public.erp_production_baselines, public.mes_unit_serials, public.work_orders, shared.proposals, shared.investigations RESTART IDENTITY CASCADE;
 
 INSERT INTO work_orders (work_order_id, product, machine_id, target_quantity, status, created_at) VALUES
     ('SAMPLE-WO-101', 'Seat bracket',      'PRESS-01',    1200, 'IN_PROGRESS', now() - interval '3 days'),
@@ -35,6 +35,13 @@ INSERT INTO erp_production_batches (batch_id, work_order_id, quantity, mes_good_
     ('SAMPLE-B-2', 'SAMPLE-WO-102', 310, 0, 310, 'POSTED', 'SAMPLE-STE-2', now() - interval '9 hours'),
     ('SAMPLE-B-3', 'SAMPLE-WO-103', 220, 0, 220, 'POSTED', 'SAMPLE-STE-3', now() - interval '1 hour'),
     ('SAMPLE-B-4', 'SAMPLE-WO-104', 600, 0, 600, 'POSTED', 'SAMPLE-STE-4', now() - interval '1 day');
+INSERT INTO mes_unit_serials (serial_number, batch_id, work_order_id, erp_stock_entry) VALUES
+    ('SAMPLE-PART-000001', 'SAMPLE-B-2', 'SAMPLE-WO-102', 'SAMPLE-STE-2');
+-- An invented example, so the Investigations screen has something to decide. In the lab, Claude saves these.
+INSERT INTO shared.investigations (about_type, about_id, suggested_cause, reasoning, evidence, suggested_by) VALUES
+    ('work_order', 'SAMPLE-WO-102', 'BATCHES_NOT_CREATED', '634 good parts were counted, and 310 are in a batch. No batch was made for the other 324, so ERP never heard about them.',
+     '{"MES_PRODUCTION": {"good": 634, "good_parts_not_in_any_batch": 324}, "MES_BATCHES": {"count": 1, "total_quantity": 310}}', 'SAMPLE');
+INSERT INTO shared.proposals (investigation_id, action) VALUES (1, 'Find out why no batch was created after the first 310 parts, before anything is posted.');
 INSERT INTO helpdesk.supplier_orders VALUES
     ('SAMPLE-PO-501', 'Example Steel Ltd',     'Steel blank 2 mm', 'SAMPLE-WO-102', 500, 200, current_date - 4),
     ('SAMPLE-PO-502', 'Example Fasteners Ltd', 'M8 weld nut',      'SAMPLE-WO-103', 1600, 0, current_date + 3),

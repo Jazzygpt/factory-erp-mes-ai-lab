@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Ask } from './Ask.tsx'
 import { Drafts } from './Drafts.tsx'
+import { Investigations } from './Investigations.tsx'
 import { Orders } from './Orders.tsx'
 import { SupportScreen } from './Support.tsx'
 
-const TABS = { orders: 'Orders', ask: 'Ask', handover: 'Handover', suppliers: 'Suppliers', support: 'Repeated questions' } as const
+const TABS = { orders: 'Orders', ask: 'Ask', handover: 'Handover', suppliers: 'Suppliers', investigations: 'Investigations', support: 'Repeated questions' } as const
 type Tab = keyof typeof TABS
 const current = (): Tab => { const h = location.hash.slice(1); return h in TABS ? (h as Tab) : 'orders' }
 
@@ -28,6 +29,7 @@ export function App() {
         {tab === 'ask' && <Ask />}
         {tab === 'handover' && <Drafts key="h" kind="HANDOVER" />}
         {tab === 'suppliers' && <Drafts key="s" kind="SUPPLIER" />}
+        {tab === 'investigations' && <Investigations />}
         {tab === 'support' && <SupportScreen />}
       </main>
     </>
